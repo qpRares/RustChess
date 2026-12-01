@@ -1,6 +1,6 @@
-//! Standard chess rules (non-Chess960).
-//! Coordinates: a8 = (0, 0), h1 = (7, 7).
-//! White pieces have odd IDs, black pieces have even IDs.
+// Standard chess rules (non-Chess960).
+// Coordinates: a8 = (0, 0), h1 = (7, 7).
+// White pieces have odd IDs, black pieces have even IDs.
 
 pub mod draw;
 pub mod movement;
