@@ -6,6 +6,8 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+use std::time::{Duration, Instant};
+
 use rustchess::game::board::{
     state::Game,
     types::{Color, GameStatus},
@@ -24,6 +26,10 @@ struct MatchServer {
     white: TcpStream,
     black: TcpStream,
     finished: bool,
+
+    white_remaining: Duration,
+    black_remaining: Duration,
+    last_clock_update: Instant,
 }
 
 impl MatchServer {
@@ -52,9 +58,11 @@ impl MatchServer {
     // Send the render header followed by 64 raw bytes.
     fn send_render(&mut self, color: Color) -> io::Result<()> {
         let header = format!(
-            "RENDER {} {} {} {} {} {}\n",
+            "RENDER {} {} {} {} {} {} {} {}\n",
             color_name(color),
             color_name(self.game.turn),
+            self.white_remaining.as_millis(),
+            self.black_remaining.as_millis(),
             self.game.white_kingside_castling,
             self.game.white_queenside_castling,
             self.game.black_kingside_castling,
@@ -142,6 +150,43 @@ impl MatchServer {
         println!("{result}");
         self.send_both(result);
         self.stop_connections();
+    }
+
+    fn advance_clock(&mut self) -> Option<Color> {
+        if self.finished {
+            return None;
+        }
+
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_clock_update);
+
+        self.last_clock_update = now;
+
+        let color = self.game.turn;
+
+        let remaining = match color {
+            Color::White => &mut self.white_remaining,
+            Color::Black => &mut self.black_remaining,
+        };
+
+        *remaining = remaining.saturating_sub(elapsed);
+
+        if remaining.is_zero() {
+            Some(color)
+        } else {
+            None
+        }
+    }
+
+    fn finish_timeout(&mut self, loser: Color) {
+        if self.finished {
+            return;
+        }
+
+        let winner = loser.opposite();
+        let result = format!("RESULT {} TIMEOUT", color_name(winner));
+
+        self.finish_game(&result);
     }
 }
 
@@ -231,6 +276,12 @@ fn handle_client(
             return Ok(());
         }
 
+        // Update the clock before processing the move.
+        if let Some(loser) = server.advance_clock() {
+            server.finish_timeout(loser);
+            return Ok(());
+        }
+
         // Reject moves from the wrong player.
         if color != server.game.turn {
             if let Err(error) = server.send_line(color, "NOT_YOUR_TURN") {
@@ -257,6 +308,9 @@ fn handle_client(
 
         println!("{} played {message}", color_name(color));
 
+        // Start measuring the opponent's turn.
+        server.last_clock_update = Instant::now();
+
         // Determine the result before attempting network writes.
         let result = result_for_status(server.game.status());
 
@@ -274,6 +328,9 @@ fn handle_client(
 
             return Ok(());
         }
+
+        // Notify both clients about the accepted move.
+        server.send_both(&format!("MOVE {message}"));
 
         // Check for checkmate, stalemate, resignation, etc.
         if let Some(result) = result {
@@ -345,6 +402,10 @@ fn run_server() -> io::Result<()> {
         white: white.try_clone()?,
         black: black.try_clone()?,
         finished: false,
+
+        white_remaining: Duration::from_secs(300),
+        black_remaining: Duration::from_secs(300),
+        last_clock_update: Instant::now(),
     }));
 
     // Send the initial board.
@@ -392,10 +453,30 @@ fn run_server() -> io::Result<()> {
         }
     };
 
-    // Wait for both client threads, even if one fails.
+    // Monitor the clock independently of incoming moves.
+    let clock_result: io::Result<()> = loop {
+        thread::sleep(Duration::from_millis(100));
+
+        let mut server = match lock_match(&shared) {
+            Ok(guard) => guard,
+            Err(error) => break Err(error),
+        };
+
+        if server.finished {
+            break Ok(());
+        }
+
+        if let Some(loser) = server.advance_clock() {
+            server.finish_timeout(loser);
+            break Ok(());
+        }
+    };
+
+    // Wait for both client threads.
     let white_result = join_client(white_thread, "WHITE");
     let black_result = join_client(black_thread, "BLACK");
 
+    clock_result?;
     white_result?;
     black_result?;
 

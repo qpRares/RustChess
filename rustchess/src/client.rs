@@ -24,8 +24,22 @@ fn piece_symbol(piece: u8) -> char {
     }
 }
 
-fn show_board(board: &[u8; 64], player: &str, turn: &str, castling: &[bool; 4]) {
+fn show_board(
+    board: &[u8; 64],
+    player: &str,
+    turn: &str,
+    castling: &[bool; 4],
+    white_ms: u64,
+    black_ms: u64,
+) {
     println!("\nYou: {player} | Turn: {turn} | Castling (WK WQ BK BQ): {castling:?}");
+    println!(
+        "WHITE {:02}:{:02} | BLACK {:02}:{:02}",
+        white_ms / 60_000,
+        (white_ms / 1_000) % 60,
+        black_ms / 60_000,
+        (black_ms / 1_000) % 60,
+    );
 
     for display_row in 0..8 {
         let row = if player == "BLACK" {
@@ -119,6 +133,18 @@ fn receive_messages(stream: TcpStream) -> io::Result<()> {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid color"));
         }
 
+        let white_ms = fields
+            .next()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Missing WHITE time"))?
+            .parse::<u64>()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+
+        let black_ms = fields
+            .next()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Missing BLACK time"))?
+            .parse::<u64>()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+
         let castling = [
             parse_castling(fields.next())?,
             parse_castling(fields.next())?,
@@ -137,7 +163,7 @@ fn receive_messages(stream: TcpStream) -> io::Result<()> {
 
         reader.read_exact(&mut board)?;
 
-        show_board(&board, player, turn, &castling);
+        show_board(&board, player, turn, &castling, white_ms, black_ms);
     }
 }
 
