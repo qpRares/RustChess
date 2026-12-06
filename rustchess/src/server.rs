@@ -4,9 +4,8 @@ use std::{
     net::{Shutdown, TcpListener, TcpStream},
     sync::{Arc, Mutex, MutexGuard},
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
-
-use std::time::{Duration, Instant};
 
 use rustchess::game::board::{
     state::Game,
@@ -40,7 +39,7 @@ impl MatchServer {
         }
     }
 
-    fn send_line(&mut self, color: Color, message: &str) -> io::Result<()> {
+    fn send_line(&mut self, color: Color, message: &str) -> Result<(), io::Error> {
         writeln!(self.stream(color), "{message}")
     }
 
@@ -56,7 +55,7 @@ impl MatchServer {
     }
 
     // Send the render header followed by 64 raw bytes.
-    fn send_render(&mut self, color: Color) -> io::Result<()> {
+    fn send_render(&mut self, color: Color) -> Result<(), io::Error> {
         let header = format!(
             "RENDER {} {} {} {} {} {} {} {}\n",
             color_name(color),
@@ -179,10 +178,6 @@ impl MatchServer {
     }
 
     fn finish_timeout(&mut self, loser: Color) {
-        if self.finished {
-            return;
-        }
-
         let winner = loser.opposite();
         let result = format!("RESULT {} TIMEOUT", color_name(winner));
 
@@ -217,15 +212,9 @@ fn result_for_status(status: GameStatus) -> Option<String> {
 
         GameStatus::DrawDeadPosition => Some("RESULT DRAW DEAD_POSITION".to_string()),
 
-        GameStatus::DrawFivefoldRepetition => Some("RESULT DRAW FIVEFOLD_REPETITION".to_string()),
+        GameStatus::DrawThreefoldRepetition => Some("RESULT DRAW THREEFOLD_REPETITION".to_string()),
 
-        GameStatus::DrawSeventyFiveMoves => Some("RESULT DRAW SEVENTY_FIVE_MOVES".to_string()),
-
-        GameStatus::DrawClaimedThreefoldRepetition => {
-            Some("RESULT DRAW THREEFOLD_REPETITION".to_string())
-        }
-
-        GameStatus::DrawClaimedFiftyMoves => Some("RESULT DRAW FIFTY_MOVES".to_string()),
+        GameStatus::DrawFiftyMoves => Some("RESULT DRAW FIFTY_MOVES".to_string()),
 
         GameStatus::DrawByAgreement => Some("RESULT DRAW AGREEMENT".to_string()),
 
@@ -239,7 +228,7 @@ fn handle_client(
     stream: TcpStream,
     color: Color,
     shared: Arc<Mutex<MatchServer>>,
-) -> io::Result<()> {
+) -> Result<(), io::Error> {
     let mut reader = BufReader::new(stream);
 
     loop {
@@ -341,7 +330,7 @@ fn handle_client(
 }
 
 // Join a thread without using expect().
-fn join_client(handle: JoinHandle<io::Result<()>>, name: &str) -> io::Result<()> {
+fn join_client(handle: JoinHandle<io::Result<()>>, name: &str) -> Result<(), io::Error> {
     match handle.join() {
         Ok(result) => result.map_err(|error| {
             io::Error::new(error.kind(), format!("{name} thread failed: {error}"))
@@ -363,7 +352,7 @@ fn join_client(handle: JoinHandle<io::Result<()>>, name: &str) -> io::Result<()>
     }
 }
 
-fn run_server() -> io::Result<()> {
+fn run_server() -> Result<(), io::Error> {
     let address = env::args()
         .nth(1)
         .unwrap_or_else(|| "127.0.0.1:50555".to_string());

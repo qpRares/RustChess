@@ -5,7 +5,7 @@ use super::types::{Color, MoveInput, Position};
 
 impl Game {
     // Parses e2e4, e7e8q, e7e8n, etc. Case-insensitive promotion suffix.
-    pub fn parse_uci_move(&self, input: &str) -> Option<MoveInput> {
+    fn parse_uci_move(&self, input: &str) -> Option<MoveInput> {
         let bytes = input.trim().as_bytes();
         if bytes.len() != 4 && bytes.len() != 5 {
             return None;
@@ -31,7 +31,7 @@ impl Game {
         })
     }
 
-    pub(super) fn parse_square(bytes: &[u8]) -> Option<Position> {
+    fn parse_square(bytes: &[u8]) -> Option<Position> {
         if bytes.len() != 2
             || !(b'a'..=b'h').contains(&bytes[0])
             || !(b'1'..=b'8').contains(&bytes[1])

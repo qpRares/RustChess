@@ -4,16 +4,8 @@ use super::state::Game;
 use super::types::GameStatus;
 
 impl Game {
-    pub fn is_checkmate(&self) -> bool {
-        self.is_in_check(self.turn) && !self.has_legal_move()
-    }
-
-    pub fn is_stalemate(&self) -> bool {
-        !self.is_in_check(self.turn) && !self.has_legal_move()
-    }
-
     // Detects dead positions based on remaining material.
-    pub fn is_dead_position(&self) -> bool {
+    fn is_dead_position(&self) -> bool {
         let mut minors = 0usize;
         let mut knights = 0usize;
         let mut bishop_square_color = None;
@@ -62,11 +54,12 @@ impl Game {
         if self.is_dead_position() {
             return GameStatus::DrawDeadPosition;
         }
-        if self.halfmove_clock() >= 150 {
-            return GameStatus::DrawSeventyFiveMoves;
+        if self.halfmove_clock() >= 100 {
+            return GameStatus::DrawFiftyMoves;
         }
-        if self.repetition_count() >= 5 {
-            return GameStatus::DrawFivefoldRepetition;
+
+        if self.repetition_count() >= 3 {
+            return GameStatus::DrawThreefoldRepetition;
         }
         if in_check {
             GameStatus::Check(self.turn)

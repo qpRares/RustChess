@@ -76,7 +76,7 @@ fn show_board(
     println!("Enter a UCI move (e2e4, e7e8q), or /quit:");
 }
 
-fn parse_castling(token: Option<&str>) -> io::Result<bool> {
+fn parse_castling(token: Option<&str>) -> Result<bool, io::Error> {
     match token {
         Some("true") => Ok(true),
         Some("false") => Ok(false),
@@ -89,7 +89,7 @@ fn parse_castling(token: Option<&str>) -> io::Result<bool> {
 }
 
 // Read messages and board updates from the server.
-fn receive_messages(stream: TcpStream) -> io::Result<()> {
+fn receive_messages(stream: TcpStream) -> Result<(), io::Error> {
     let mut reader = BufReader::new(stream);
 
     loop {
@@ -204,7 +204,7 @@ fn send_moves(mut writer: TcpStream) {
     }
 }
 
-fn run_client() -> io::Result<()> {
+fn run_client() -> Result<(), io::Error> {
     let address = env::args()
         .nth(1)
         .unwrap_or_else(|| "127.0.0.1:50555".to_string());
@@ -218,20 +218,12 @@ fn run_client() -> io::Result<()> {
     println!("Connected to {address}");
 
     // Keyboard input runs independently of network reads.
-    let input_thread = thread::Builder::new()
+    thread::Builder::new()
         .name("keyboard-input".to_string())
-        .spawn(move || {
-            send_moves(writer);
-        })?;
+        .spawn(move || send_moves(writer))?;
 
     // Main thread receives server messages.
-    let result = receive_messages(stream);
-
-    // stdin may still be blocked waiting for keyboard input.
-    // Detach instead of blocking the client with join().
-    drop(input_thread);
-
-    result
+    receive_messages(stream)
 }
 
 fn main() {

@@ -2,19 +2,18 @@ use super::pieces::*;
 use super::state::Game;
 use super::types::{ChessMove, Color, GameStatus, MoveInput, Position};
 
+// Test-only helper for constructing custom board positions.
 impl Game {
     fn reset_tracking(&mut self) {
         self.history.clear();
         self.positions.clear();
         self.conclusion = None;
         self.draw_offer = None;
-
-        let key = self.position_key();
-        self.positions.push(key);
+        self.positions.push(self.position_key());
     }
 }
 
-// Convenience helper for the tests; the public engine API takes MoveInput.
+// Test-only helper for the existing public is_legal_move() API.
 fn is_legal(game: &Game, from: Position, to: Position) -> bool {
     game.is_legal_move(MoveInput {
         from,
@@ -34,6 +33,20 @@ fn empty_game() -> Game {
     game.black_queenside_castling = false;
     game.reset_tracking();
     game
+}
+
+fn quiet_knight_move() -> ChessMove {
+    ChessMove {
+        from: (7, 1),
+        to: (5, 2),
+        piece: WHITE_KNIGHT,
+        captured: EMPTY,
+        promotion: None,
+    }
+}
+
+fn square_to_uci((row, col): Position) -> String {
+    format!("{}{}", (b'a' + col as u8) as char, 8 - row)
 }
 
 #[test]
@@ -65,7 +78,9 @@ fn pieces_cannot_jump_except_knights() {
 fn pawn_cannot_jump_over_blocker() {
     let mut game = Game::new();
     game.board[5][4] = BLACK_KNIGHT;
+    game.reset_tracking();
     assert!(!is_legal(&game, (6, 4), (4, 4)));
+    assert!(!game.make_uci_move("e2e4"));
 }
 
 #[test]
@@ -95,6 +110,7 @@ fn en_passant_that_exposes_king_is_illegal() {
     game.board[0][0] = BLACK_KING;
     game.board[3][4] = WHITE_PAWN;
     game.board[3][3] = BLACK_PAWN;
+    game.reset_tracking();
     game.history.push(ChessMove {
         from: (1, 3),
         to: (3, 3),
@@ -102,8 +118,45 @@ fn en_passant_that_exposes_king_is_illegal() {
         captured: EMPTY,
         promotion: None,
     });
-    assert!(game.is_valid_piece_move((3, 4), (2, 3)));
     assert!(!is_legal(&game, (3, 4), (2, 3)));
+    assert!(!game.make_uci_move("e5d6"));
+}
+
+#[test]
+fn legal_en_passant_changes_repetition_position_key() {
+    let mut game = empty_game();
+    game.board[3][4] = WHITE_PAWN; // e5
+    game.board[3][3] = BLACK_PAWN; // d5
+    game.history.push(ChessMove {
+        from: (1, 3),
+        to: (3, 3),
+        piece: BLACK_PAWN,
+        captured: EMPTY,
+        promotion: None,
+    });
+    let with_en_passant = game.position_key();
+    game.history.clear();
+    let without_en_passant = game.position_key();
+    assert_ne!(with_en_passant, without_en_passant);
+}
+
+#[test]
+fn illegal_en_passant_does_not_change_repetition_position_key() {
+    let mut game = empty_game();
+    game.board[0][4] = BLACK_ROOK;
+    game.board[0][0] = BLACK_KING;
+    game.board[3][4] = WHITE_PAWN;
+    game.board[3][3] = BLACK_PAWN;
+    game.history.push(ChessMove {
+        from: (1, 3),
+        to: (3, 3),
+        piece: BLACK_PAWN,
+        captured: EMPTY,
+        promotion: None,
+    });
+    let with_last_move = game.position_key();
+    game.history.clear();
+    assert_eq!(with_last_move, game.position_key());
 }
 
 #[test]
@@ -112,8 +165,9 @@ fn pinned_rook_cannot_expose_king() {
     game.board[6][4] = WHITE_ROOK;
     game.board[0][4] = BLACK_ROOK;
     game.board[0][0] = BLACK_KING;
-    assert!(game.is_valid_piece_move((6, 4), (6, 5)));
+    game.reset_tracking();
     assert!(!is_legal(&game, (6, 4), (6, 5)));
+    assert!(!game.make_uci_move("e2f2"));
 }
 
 #[test]
@@ -121,6 +175,7 @@ fn both_white_castles_move_the_rook() {
     let mut game = Game::new();
     game.board[7][5] = EMPTY;
     game.board[7][6] = EMPTY;
+    game.reset_tracking();
     assert!(game.make_uci_move("e1g1"));
     assert_eq!(game.board[7][5], WHITE_ROOK);
     assert_eq!(game.board[7][6], WHITE_KING);
@@ -131,8 +186,10 @@ fn both_white_castles_move_the_rook() {
     game.board[7][1] = EMPTY;
     game.board[7][2] = EMPTY;
     game.board[7][3] = EMPTY;
+    game.reset_tracking();
     assert!(game.make_uci_move("e1c1"));
     assert_eq!(game.board[7][3], WHITE_ROOK);
+    assert_eq!(game.board[7][2], WHITE_KING);
 }
 
 #[test]
@@ -141,7 +198,9 @@ fn castling_through_attack_is_forbidden() {
     game.board[7][7] = WHITE_ROOK;
     game.board[4][2] = BLACK_BISHOP; // Bishop on c4 attacks f1.
     game.white_kingside_castling = true;
+    game.reset_tracking();
     assert!(!is_legal(&game, (7, 4), (7, 6)));
+    assert!(!game.make_uci_move("e1g1"));
 }
 
 #[test]
@@ -151,11 +210,7 @@ fn rook_capture_revokes_castling_rights() {
     game.board[0][7] = BLACK_ROOK;
     game.black_kingside_castling = true;
     game.reset_tracking();
-    assert!(game.make_move_request(MoveInput {
-        from: (7, 7),
-        to: (0, 7),
-        promotion: None
-    }));
+    assert!(game.make_uci_move("h1h8"));
     assert!(!game.black_kingside_castling);
 }
 
@@ -183,6 +238,16 @@ fn automatic_promotion_to_queen() {
     game.reset_tracking();
     assert!(game.make_uci_move("a7a8"));
     assert_eq!(game.board[0][0], WHITE_QUEEN);
+}
+
+#[test]
+fn black_pawn_can_underpromote() {
+    let mut game = empty_game();
+    game.board[6][0] = BLACK_PAWN;
+    game.turn = Color::Black;
+    game.reset_tracking();
+    assert!(game.make_uci_move("a2a1r"));
+    assert_eq!(game.board[7][0], BLACK_ROOK);
 }
 
 #[test]
@@ -217,88 +282,77 @@ fn stalemate_is_not_checkmate() {
 fn king_cannot_be_captured() {
     let mut game = empty_game();
     game.board[1][4] = WHITE_ROOK;
+    game.reset_tracking();
     assert!(!is_legal(&game, (1, 4), (0, 4)));
+    assert!(!game.make_uci_move("e7e8"));
 }
 
 #[test]
-fn threefold_claim_and_fivefold_automatic() {
+fn threefold_repetition_is_automatic() {
     let mut game = Game::new();
-    for _ in 0..2 {
-        for m in ["g1f3", "g8f6", "f3g1", "f6g8"] {
-            assert!(game.make_uci_move(m));
-        }
+    for m in ["g1f3", "g8f6", "f3g1", "f6g8"] {
+        assert!(game.make_uci_move(m));
+    }
+    assert_eq!(game.repetition_count(), 2);
+    assert_eq!(game.status(), GameStatus::Ongoing);
+
+    for m in ["g1f3", "g8f6", "f3g1", "f6g8"] {
+        assert!(game.make_uci_move(m));
     }
     assert_eq!(game.repetition_count(), 3);
-    assert!(game.claim_threefold_draw());
-    assert_eq!(game.status(), GameStatus::DrawClaimedThreefoldRepetition);
-
-    let mut game = Game::new();
-    for _ in 0..4 {
-        for m in ["g1f3", "g8f6", "f3g1", "f6g8"] {
-            assert!(game.make_uci_move(m));
-        }
-    }
-    assert_eq!(game.repetition_count(), 5);
-    assert_eq!(game.status(), GameStatus::DrawFivefoldRepetition);
+    assert_eq!(game.status(), GameStatus::DrawThreefoldRepetition);
     assert!(!game.make_uci_move("e2e4"));
 }
 
 #[test]
-fn claim_threefold_from_an_intended_move() {
-    // Stop one ply before the third occurrence.
+fn fifty_move_rule_is_automatic() {
+    // Synthetic history isolates the halfmove counter from repetition.
     let mut game = Game::new();
-    for m in ["g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1"] {
-        assert!(game.make_uci_move(m));
-    }
-    let request = game.parse_uci_move("f6g8").unwrap();
-    assert!(game.claim_threefold_with_move(request));
-    assert_eq!(game.history.len(), 7);
-    assert_eq!(game.status(), GameStatus::DrawClaimedThreefoldRepetition);
+    game.history = vec![quiet_knight_move(); 99];
+    assert_eq!(game.halfmove_clock(), 99);
+    assert_eq!(game.status(), GameStatus::Ongoing);
+
+    // The 100th quiet halfmove triggers the draw immediately.
+    assert!(game.make_uci_move("g1f3"));
+    assert_eq!(game.halfmove_clock(), 100);
+    assert_eq!(game.status(), GameStatus::DrawFiftyMoves);
+    assert!(!game.make_uci_move("e7e5"));
 }
 
 #[test]
-fn fifty_and_seventy_five_move_thresholds() {
+fn pawn_move_resets_fifty_move_clock() {
     let mut game = Game::new();
-    let quiet = ChessMove {
-        from: (7, 1),
-        to: (5, 2),
-        piece: WHITE_KNIGHT,
-        captured: EMPTY,
-        promotion: None,
-    };
-    // Synthetic history isolates the halfmove counter from legal gameplay.
-    game.history = vec![quiet; 100];
-    assert_eq!(game.halfmove_clock(), 100);
-    assert!(game.claim_fifty_move_draw());
-    assert_eq!(game.status(), GameStatus::DrawClaimedFiftyMoves);
-    game.history.push(ChessMove {
-        piece: WHITE_PAWN,
-        ..quiet
-    });
+    game.history = vec![quiet_knight_move(); 99];
+    assert!(game.make_uci_move("e2e4"));
     assert_eq!(game.halfmove_clock(), 0);
-
-    let mut game = Game::new();
-    game.history = vec![quiet; 150];
-    assert_eq!(game.status(), GameStatus::DrawSeventyFiveMoves);
+    assert_eq!(game.status(), GameStatus::Ongoing);
 }
 
 #[test]
 fn dead_material_cases_with_promoted_bishops() {
     let mut game = empty_game();
-    assert!(game.is_dead_position()); // King vs king.
+    assert_eq!(game.status(), GameStatus::DrawDeadPosition); // King vs king.
+
     game.board[5][0] = WHITE_KNIGHT;
-    assert!(game.is_dead_position()); // King + knight vs king.
+    game.reset_tracking();
+    assert_eq!(game.status(), GameStatus::DrawDeadPosition); // King + knight vs king.
+
     game.board[4][1] = WHITE_KNIGHT;
-    assert!(!game.is_dead_position()); // Two knights can checkmate with help.
+    game.reset_tracking();
+    assert_eq!(game.status(), GameStatus::Ongoing); // Two knights can mate with help.
+
     game.board[5][0] = EMPTY;
     game.board[4][1] = EMPTY;
-    game.board[4][0] = WHITE_BISHOP; // Light-colour diagonal.
-    game.board[2][2] = WHITE_BISHOP; // Same square colour.
-    game.board[4][4] = BLACK_BISHOP; // Same square colour.
-    assert!(game.is_dead_position());
+    game.board[4][0] = WHITE_BISHOP;
+    game.board[2][2] = WHITE_BISHOP;
+    game.board[4][4] = BLACK_BISHOP;
+    game.reset_tracking();
+    assert_eq!(game.status(), GameStatus::DrawDeadPosition); // Same square colour.
+
     game.board[4][4] = EMPTY;
-    game.board[3][4] = BLACK_BISHOP; // Opposite square colour.
-    assert!(!game.is_dead_position());
+    game.board[3][4] = BLACK_BISHOP;
+    game.reset_tracking();
+    assert_eq!(game.status(), GameStatus::Ongoing); // Opposite square colours.
 }
 
 #[test]
@@ -309,10 +363,25 @@ fn draw_offer_is_not_an_immediate_draw() {
     assert!(game.make_uci_move("e7e5"));
     assert!(game.offer_draw(Color::White));
     assert_eq!(game.pending_draw_offer(), Some(Color::White));
-    assert!(!game.accept_draw(Color::White));
+    assert!(!game.offer_draw(Color::Black)); // Cannot replace a pending offer.
+    assert!(!game.accept_draw(Color::White)); // Cannot accept own offer.
     assert!(game.accept_draw(Color::Black));
     assert_eq!(game.status(), GameStatus::DrawByAgreement);
     assert!(!game.make_uci_move("g1f3"));
+}
+
+#[test]
+fn opponent_can_reject_a_draw_offer() {
+    let mut game = Game::new();
+    assert!(game.make_uci_move("e2e4"));
+    assert!(game.make_uci_move("e7e5"));
+    assert!(!game.reject_draw(Color::Black));
+    assert!(!game.accept_draw(Color::Black));
+    assert!(game.offer_draw(Color::White));
+    assert!(!game.reject_draw(Color::White));
+    assert!(game.reject_draw(Color::Black));
+    assert_eq!(game.pending_draw_offer(), None);
+    assert_eq!(game.status(), GameStatus::Ongoing);
 }
 
 #[test]
@@ -339,41 +408,15 @@ fn resignation_ends_the_game() {
 }
 
 #[test]
-fn move_parser_rejects_bad_coordinates() {
-    let game = Game::new();
-    for input in ["i2e4", "e0e4", "e2e9", "e2", "e2e4x", "e2 e4", ""] {
-        assert!(game.parse_uci_move(input).is_none());
-    }
-    assert_eq!(game.parse_uci_move("e2e4").unwrap().from, (6, 4));
-}
-
-#[test]
-fn fifty_move_claim_from_declared_move_does_not_play_it() {
+fn uci_move_rejects_bad_input() {
     let mut game = Game::new();
-    let quiet = ChessMove {
-        from: (7, 1),
-        to: (5, 2),
-        piece: WHITE_KNIGHT,
-        captured: EMPTY,
-        promotion: None,
-    };
-    game.history = vec![quiet; 99];
-    let original_board = game.board;
-    let request = game.parse_uci_move("g1f3").unwrap();
-    assert!(game.claim_fifty_with_move(request));
-    assert_eq!(game.board, original_board);
-    assert_eq!(game.history.len(), 99);
-    assert_eq!(game.status(), GameStatus::DrawClaimedFiftyMoves);
-}
-
-#[test]
-fn black_pawn_can_underpromote() {
-    let mut game = empty_game();
-    game.board[6][0] = BLACK_PAWN;
-    game.turn = Color::Black;
-    game.reset_tracking();
-    assert!(game.make_uci_move("a2a1r"));
-    assert_eq!(game.board[7][0], BLACK_ROOK);
+    for input in ["i2e4", "e0e4", "e2e9", "e2", "e2e4x", "e2 e4", "", "e2e4q"] {
+        assert!(!game.make_uci_move(input), "invalid UCI move: {input}");
+    }
+    assert_eq!(game.history.len(), 0);
+    assert!(game.make_uci_move("e2e4"));
+    assert_eq!(game.board[6][4], EMPTY);
+    assert_eq!(game.board[4][4], WHITE_PAWN);
 }
 
 #[test]
@@ -397,36 +440,19 @@ fn legal_move_can_block_a_check() {
     game.reset_tracking();
     assert!(game.is_in_check(Color::White));
     assert!(is_legal(&game, (6, 3), (5, 4)));
-    assert!(game.make_move_request(MoveInput {
-        from: (6, 3),
-        to: (5, 4),
-        promotion: None
-    }));
+    assert!(game.make_uci_move("d2e3"));
     assert!(!game.is_in_check(Color::White));
 }
 
 #[test]
-fn pawn_move_resets_fifty_move_clock() {
-    let mut game = Game::new();
-    let quiet = ChessMove {
-        from: (7, 1),
-        to: (5, 2),
-        piece: WHITE_KNIGHT,
-        captured: EMPTY,
-        promotion: None,
-    };
-    game.history = vec![quiet; 99];
-    assert!(!game.claim_fifty_with_move(game.parse_uci_move("e2e4").unwrap()));
-}
-
-#[test]
 fn starting_position_perft_depth_two() {
-    // Perft tests move generation, including turn and king-safety rules.
+    // Perft tests move generation and king safety without bypassing the UCI API.
     let game = Game::new();
     let mut nodes = 0usize;
     for m in game.legal_moves() {
         let mut next = game.clone();
-        next.apply_legal_unchecked(m.from, m.to, m.promotion);
+        let uci = format!("{}{}", square_to_uci(m.from), square_to_uci(m.to));
+        assert!(next.make_uci_move(&uci), "move {uci} should be legal");
         nodes += next.legal_moves().len();
     }
     assert_eq!(nodes, 400);

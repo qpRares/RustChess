@@ -4,17 +4,31 @@ A multiplayer chess game written in Rust. It consists of a chess rules engine, a
 
 The graphical client works on Windows (Win32/GDI) and Linux (Wayland). Rendering is done on the CPU, without a game engine.
 
-## Screenshot
+## Screenshots
+
+### Cross-Platform Multiplayer
 
 ![RustChess running on Windows and Ubuntu (Wayland)](screenshots/cross-platform.png)
 
 Windows and Ubuntu (Wayland) clients connected to the same TCP server.
 
+### Game Results
+
+**Checkmate**
+
+![RustChess checkmate result](screenshots/game_result_checkmate.png)
+
+**Opponent Disconnect**
+
+![RustChess disconnect result](screenshots/game_result_disconnect.png)
+
+
 ## Features
 
 - Two-player chess over TCP, with the server validating every move.
 - Standard chess rules: check, checkmate, stalemate, castling, en passant, and promotion.
-- Draw detection, including repetition and the 50/75-move rules.
+- Automatic draw detection for threefold repetition, 50 moves without a pawn move or capture, stalemate, and dead positions.
+- Game result overlay displaying the winner and reason for match termination.
 - Five-minute chess clocks and a move-history panel.
 - Click-to-move and drag-and-drop controls.
 - Board orientation based on the player's color.
@@ -65,7 +79,7 @@ The default address is `127.0.0.1:50555`. To allow connections from another devi
 cargo run --bin server -- 0.0.0.0:50555
 ```
 
-Then, from the `Renderer2D` directory, start two instances of the graphical client:
+Then, from the `renderer2D` directory, start two instances of the graphical client:
 
 ```bash
 cargo run -- 127.0.0.1:50555
@@ -176,13 +190,14 @@ cargo clippy
 cargo test
 ```
 
-The graphical client has been tested with a Windows client connecting to a Linux client through the same TCP server.
+The graphical client has been tested with Windows and Ubuntu (Wayland) clients connected to the same TCP server.
 
 ## Limitations
 
-- The Linux Wayland window currently has no title-bar buttons or decorations. These are planned for a later patch.
+- The Linux Wayland window currently has no title-bar decorations.
+- Draw offers, acceptance, and rejection are implemented in the chess engine but are not yet exposed through the TCP protocol or graphical interface. GUI support is planned for a future update.
+- Resignation is not exposed as a GUI action; disconnecting forfeits the match.
 - One server process supports one match and exactly two players.
 - There is no matchmaking, reconnection, or spectator mode.
-- The GUI does not expose all draw and resignation operations available in the chess engine.
 - The project has no computer opponent.
 - The TCP protocol is intended for testing and local-network play; it does not implement authentication or encryption.

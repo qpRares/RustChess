@@ -26,7 +26,7 @@ pub struct Game {
     // Full move history. history.last() is used for en passant.
     pub history: Vec<ChessMove>,
 
-    // Private bookkeeping: users should change state via make_move_request(), not by editing public fields.
+    // Internal bookkeeping: game state should be updated through make_uci_move().
     pub(super) positions: Vec<PositionKey>,
     pub(super) conclusion: Option<GameStatus>,
     pub(super) draw_offer: Option<Color>,

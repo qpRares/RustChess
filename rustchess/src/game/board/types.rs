@@ -43,10 +43,8 @@ pub enum GameStatus {
     Checkmate { winner: Color },
     Stalemate,
     DrawDeadPosition,
-    DrawFivefoldRepetition,
-    DrawSeventyFiveMoves,
-    DrawClaimedThreefoldRepetition,
-    DrawClaimedFiftyMoves,
+    DrawThreefoldRepetition,
+    DrawFiftyMoves,
     DrawByAgreement,
     Resignation { winner: Color },
 }

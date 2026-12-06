@@ -44,7 +44,7 @@ impl Game {
         Self::valid_position(square) && Self::square_attacked_on(&self.board, square, by)
     }
 
-    pub(super) fn check_on(board: &[[u8; 8]; 8], color: Color) -> bool {
+    fn check_on(board: &[[u8; 8]; 8], color: Color) -> bool {
         let king = if color == Color::White {
             WHITE_KING
         } else {
@@ -64,12 +64,7 @@ impl Game {
         Self::check_on(&self.board, color)
     }
 
-    pub(super) fn valid_promotion(
-        &self,
-        from: Position,
-        to: Position,
-        promotion: Option<u8>,
-    ) -> bool {
+    fn valid_promotion(&self, from: Position, to: Position, promotion: Option<u8>) -> bool {
         if !Self::valid_position(from) || !Self::valid_position(to) {
             return false;
         }
@@ -107,49 +102,53 @@ impl Game {
     // Returns every legal destination, including all four promotion choices.
     pub fn legal_moves_from(&self, from: Position) -> Vec<MoveInput> {
         let mut result = Vec::new();
+
         if !Self::valid_position(from)
             || Self::piece_color(self.board[from.0][from.1]) != Some(self.turn)
         {
             return result;
         }
+
         let piece = self.board[from.0][from.1];
+
         for row in 0..8 {
             for col in 0..8 {
                 let to = (row, col);
                 let promotes =
                     (piece == WHITE_PAWN && row == 0) || (piece == BLACK_PAWN && row == 7);
+
                 if promotes {
                     let options = if piece == WHITE_PAWN {
                         [WHITE_QUEEN, WHITE_ROOK, WHITE_BISHOP, WHITE_KNIGHT]
                     } else {
                         [BLACK_QUEEN, BLACK_ROOK, BLACK_BISHOP, BLACK_KNIGHT]
                     };
+
                     for p in options {
-                        if self.is_legal_move(MoveInput {
+                        let request = MoveInput {
                             from,
                             to,
                             promotion: Some(p),
-                        }) {
-                            result.push(MoveInput {
-                                from,
-                                to,
-                                promotion: Some(p),
-                            });
+                        };
+
+                        if self.is_legal_move(request) {
+                            result.push(request);
                         }
                     }
-                } else if self.is_legal_move(MoveInput {
-                    from,
-                    to,
-                    promotion: None,
-                }) {
-                    result.push(MoveInput {
+                } else {
+                    let request = MoveInput {
                         from,
                         to,
                         promotion: None,
-                    });
+                    };
+
+                    if self.is_legal_move(request) {
+                        result.push(request);
+                    }
                 }
             }
         }
+
         result
     }
 

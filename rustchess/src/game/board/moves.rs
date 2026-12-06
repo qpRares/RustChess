@@ -41,7 +41,7 @@ impl Game {
         board
     }
 
-    pub(super) fn revoke_rook_right_at(&mut self, square: Position) {
+    fn revoke_rook_right_at(&mut self, square: Position) {
         match square {
             (7, 0) => self.white_queenside_castling = false,
             (7, 7) => self.white_kingside_castling = false,
@@ -52,12 +52,7 @@ impl Game {
     }
 
     // Applies a move already known to be legal; do not call from untrusted input.
-    pub(super) fn apply_legal_unchecked(
-        &mut self,
-        from: Position,
-        to: Position,
-        promotion: Option<u8>,
-    ) {
+    fn apply_legal_unchecked(&mut self, from: Position, to: Position, promotion: Option<u8>) {
         let piece = self.board[from.0][from.1];
         let target = self.board[to.0][to.1];
         let is_ep = Self::is_pawn(piece) && from.1 != to.1 && target == EMPTY;
@@ -106,8 +101,8 @@ impl Game {
         self.positions.push(key);
     }
 
-    // Server-facing entry point. Validate the move, then update game state.
-    pub fn make_move_request(&mut self, request: MoveInput) -> bool {
+    // Internal entry point. Validates and applies a parsed move request.
+    pub(super) fn make_move_request(&mut self, request: MoveInput) -> bool {
         if self.status().is_finished() || !self.is_legal_move(request) {
             return false;
         }

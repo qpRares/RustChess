@@ -116,6 +116,104 @@ fn draw_clock(
     );
 }
 
+fn result_text(message: &str) -> Option<(&'static str, &'static str)> {
+    let mut fields = message.split_whitespace();
+
+    if fields.next()? != "RESULT" {
+        return None;
+    }
+
+    let title = match fields.next()? {
+        "WHITE" => "WHITE WINS",
+        "BLACK" => "BLACK WINS",
+        "DRAW" => "DRAW",
+        _ => return None,
+    };
+
+    let reason = match fields.next()? {
+        "CHECKMATE" => "Checkmate",
+        "TIMEOUT" => "Timeout",
+        "DISCONNECT" => "Opponent disconnected",
+        "RESIGNATION" => "Resignation",
+        "STALEMATE" => "Stalemate",
+        "DEAD_POSITION" => "Dead position",
+        "THREEFOLD_REPETITION" => "Threefold repetition",
+        "FIFTY_MOVES" => "50-move rule",
+        "AGREEMENT" => "Draw by agreement",
+        _ => "Game finished",
+    };
+
+    Some((title, reason))
+}
+
+fn draw_result(buffer: &mut [u8], size: Vec2i, font: &Font, message: &str) {
+    let Some((title, reason)) = result_text(message) else {
+        return;
+    };
+
+    let width = (size.x - 20).min(360);
+    let height = (size.y - 20).min(150);
+
+    if width <= 0 || height <= 0 {
+        return;
+    }
+
+    let x = (size.x - width) / 2;
+    let y = (size.y - height) / 2;
+
+    let background = Color {
+        r: 30,
+        g: 32,
+        b: 36,
+        a: 255,
+    };
+
+    let foreground = Color {
+        r: 245,
+        g: 245,
+        b: 245,
+        a: 255,
+    };
+
+    fill_rect(buffer, size, x, y, width, height, background);
+
+    let title_size = 27.0;
+    let reason_size = 16.0;
+
+    let text_width = |text: &str, font_size: f32| -> i32 {
+        text.chars()
+            .map(|c| font.metrics(c, font_size).advance_width)
+            .sum::<f32>()
+            .ceil() as i32
+    };
+
+    draw_text(
+        buffer,
+        size,
+        font,
+        title,
+        title_size,
+        Vec2i {
+            x: x + (width - text_width(title, title_size)) / 2,
+            y: y + height / 2 - 35,
+        },
+        foreground,
+    );
+
+    draw_text(
+        buffer,
+        size,
+        font,
+        reason,
+        reason_size,
+        Vec2i {
+            x: x + (width - text_width(reason, reason_size)) / 2,
+            y: y + height / 2 + 12,
+        },
+        foreground,
+    );
+}
+
 pub fn draw_hud(buffer: &mut [u8], size: Vec2i, font: &Font, state: &ClientState) {
     let geometry = layout(size);
 
@@ -243,4 +341,8 @@ pub fn draw_hud(buffer: &mut [u8], size: Vec2i, font: &Font, state: &ClientState
             height,
         },
     );
+
+    if state.finished {
+        draw_result(buffer, size, font, &state.message);
+    }
 }

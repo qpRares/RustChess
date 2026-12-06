@@ -14,7 +14,7 @@ pub enum Side {
 }
 
 impl Side {
-    fn parse(value: &str) -> io::Result<Self> {
+    fn parse(value: &str) -> Result<Self, io::Error> {
         match value {
             "WHITE" => Ok(Self::White),
             "BLACK" => Ok(Self::Black),
@@ -217,7 +217,7 @@ impl ClientState {
     }
 }
 
-fn parse_bool(value: &str) -> io::Result<bool> {
+fn parse_bool(value: &str) -> Result<bool, io::Error> {
     match value {
         "true" => Ok(true),
         "false" => Ok(false),
@@ -228,7 +228,7 @@ fn parse_bool(value: &str) -> io::Result<bool> {
     }
 }
 
-fn receive_messages(stream: TcpStream, sender: Sender<ServerEvent>) -> io::Result<()> {
+fn receive_messages(stream: TcpStream, sender: Sender<ServerEvent>) -> Result<(), io::Error> {
     let mut reader = BufReader::new(stream);
 
     loop {
@@ -329,7 +329,7 @@ pub struct NetworkClient {
 }
 
 impl NetworkClient {
-    pub fn connect(address: &str) -> io::Result<Self> {
+    pub fn connect(address: &str) -> Result<Self, io::Error> {
         let stream = TcpStream::connect(address)?;
         stream.set_nodelay(true)?;
 
@@ -359,7 +359,7 @@ impl NetworkClient {
         self.receiver.try_iter().collect()
     }
 
-    pub fn send_move(&mut self, uci: &str) -> io::Result<()> {
+    pub fn send_move(&mut self, uci: &str) -> Result<(), io::Error> {
         self.writer.write_all(uci.as_bytes())?;
         self.writer.write_all(b"\n")?;
 

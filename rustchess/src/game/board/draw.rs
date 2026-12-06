@@ -4,18 +4,14 @@ use super::state::Game;
 use super::types::{Color, GameStatus, MoveInput, Position};
 
 impl Game {
-    // Half-moves since the last pawn move or capture. 100 = 50 moves by each
-    // side, 150 = 75 moves by each side.
+    // Counts half-moves since the last pawn move or capture.
+    // 100 half-moves (50 moves per player) trigger an automatic draw.
     pub fn halfmove_clock(&self) -> usize {
         self.history
             .iter()
             .rev()
             .take_while(|m| !Self::is_pawn(m.piece) && m.captured == EMPTY)
             .count()
-    }
-
-    pub fn can_claim_fifty_move_draw(&self) -> bool {
-        self.halfmove_clock() >= 100
     }
 
     // En passant differentiates repeated positions only if it is *legal*.
@@ -64,60 +60,10 @@ impl Game {
             .count()
     }
 
-    pub fn can_claim_threefold_draw(&self) -> bool {
-        self.repetition_count() >= 3
-    }
-
-    pub fn claim_fifty_move_draw(&mut self) -> bool {
-        if self.status().is_finished() || !self.can_claim_fifty_move_draw() {
-            return false;
-        }
-        self.conclusion = Some(GameStatus::DrawClaimedFiftyMoves);
-        true
-    }
-
-    pub fn claim_threefold_draw(&mut self) -> bool {
-        if self.status().is_finished() || !self.can_claim_threefold_draw() {
-            return false;
-        }
-        self.conclusion = Some(GameStatus::DrawClaimedThreefoldRepetition);
-        true
-    }
-
-    // FIDE also permits a claim based on a declared, not-yet-played move.
-    // A successful claim ends the game without making that move on the board.
-    pub fn claim_fifty_with_move(&mut self, request: MoveInput) -> bool {
-        if self.status().is_finished() || !self.is_legal_move(request) {
-            return false;
-        }
-        let mut hypothetical = self.clone();
-        hypothetical.apply_legal_unchecked(request.from, request.to, request.promotion);
-        if hypothetical.halfmove_clock() < 100 || hypothetical.is_checkmate() {
-            return false;
-        }
-        self.conclusion = Some(GameStatus::DrawClaimedFiftyMoves);
-        true
-    }
-
-    // Claim threefold repetition from an intended move, including a legal
-    // en passant right or castling-right changes in the position identity.
-    pub fn claim_threefold_with_move(&mut self, request: MoveInput) -> bool {
-        if self.status().is_finished() || !self.is_legal_move(request) {
-            return false;
-        }
-        let mut hypothetical = self.clone();
-        hypothetical.apply_legal_unchecked(request.from, request.to, request.promotion);
-        if hypothetical.repetition_count() < 3 || hypothetical.is_checkmate() {
-            return false;
-        }
-        self.conclusion = Some(GameStatus::DrawClaimedThreefoldRepetition);
-        true
-    }
-
     // Players may offer a draw once both sides have made at least one move.
     // The server must authenticate which player sent this request.
     pub fn offer_draw(&mut self, by: Color) -> bool {
-        if self.status().is_finished() || self.history.len() < 2 || self.draw_offer == Some(by) {
+        if self.status().is_finished() || self.history.len() < 2 || self.draw_offer.is_some() {
             return false;
         }
         self.draw_offer = Some(by);
@@ -129,20 +75,24 @@ impl Game {
     }
 
     pub fn reject_draw(&mut self, by: Color) -> bool {
-        if self.draw_offer != Some(by.opposite()) {
-            return false;
+        if self.draw_offer == Some(by.opposite()) {
+            self.draw_offer = None;
+            return true;
         }
-        self.draw_offer = None;
-        true
+        false
     }
 
     pub fn accept_draw(&mut self, by: Color) -> bool {
-        if self.status().is_finished() || self.draw_offer != Some(by.opposite()) {
+        if self.status().is_finished() {
             return false;
         }
-        self.draw_offer = None;
-        self.conclusion = Some(GameStatus::DrawByAgreement);
-        true
+
+        if self.draw_offer == Some(by.opposite()) {
+            self.draw_offer = None;
+            self.conclusion = Some(GameStatus::DrawByAgreement);
+            return true;
+        }
+        false
     }
 
     pub fn resign(&mut self, by: Color) -> bool {
